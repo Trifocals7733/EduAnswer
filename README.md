@@ -1,132 +1,69 @@
 # EduAnswer
 
-A Windows desktop app that reads an Educake quiz with your own student account and
-asks **any OpenAI-compatible model** for the answers.
+EduAnswer is a Windows app for reviewing Educake quizzes alongside your browser. Paste a quiz link to see suggested answers in question order, jump to a question, or find answers the model missed. EduAnswer doesn't submit anything to the quiz.
 
-Fork of [kJustCoding/EduAnswer](https://github.com/kJustCoding/EduAnswer), rewritten
-around `/chat/completions` instead of one hard-coded AI vendor: OpenAI, OpenRouter,
-Groq, LM Studio, Ollama, vLLM or anything else that speaks the same protocol.
+**[Download EduAnswer.exe for Windows x64](https://github.com/Trifocals7733/EduAnswer/releases/latest/download/EduAnswer.exe)** · [Release notes and SHA-256 checksum](https://github.com/Trifocals7733/EduAnswer/releases/latest) · [Windows build](https://github.com/Trifocals7733/EduAnswer/actions/workflows/build.yml)
 
-## What it does
+You'll need your own Educake student account and access to a model that supports the OpenAI-compatible `/chat/completions` endpoint. A local server works too. Check your school's rules before sharing quiz content with a provider. Model answers can be wrong.
 
-1. Logs into Educake with the credentials you saved - XSRF token, login POST, then
-   the session JWT.
-2. Reads the quiz JSON for the ID in the URL you paste.
-3. Sends every text question and its choices to the text model in one request and
-   asks for a JSON array of `{"id", "answer"}`.
-4. Downloads each question image through your own Educake session and sends the
-   image data itself to the image model, so images behind the login still work.
-5. Validates the reply and shows the answers in quiz order. Questions that come
-   back missing or unparseable are marked instead of silently dropped.
+## First run
 
-Only the questions, the choices and the images are sent to the AI provider. Your
-Educake password and session cookies never leave your machine.
+1. Save `EduAnswer.exe` in a private folder you can write to, then run it. The download includes Python. To update, close the app and replace the executable in the same folder.
+2. In **Settings**, enter your Educake username and password. Choose a **Base URL** and enter the API key for that server. For OpenAI, use `https://api.openai.com/v1`. For LM Studio with its local server running, try `http://localhost:1234/v1`. Leave the key blank only if the server doesn't require one.
+3. Click **Fetch models** or type a model ID. **Test connection** sends a short prompt to that model, not an Educake login request. Click **Save**.
+4. Open a quiz in your browser, copy its address, paste it into EduAnswer and click **Get answers**. A link ending in `/quiz/123456/true` works too.
 
-## Install
+> **Privacy:** `settings.json` stores your password and API keys in plain text beside the executable or script. Don't share that file, include it in bug reports or put it in a synced folder. Educake receives your login. The configured model servers receive question IDs, text, choices and, where applicable, images. Use servers you trust. Hosted providers may charge for requests.
 
-**Prebuilt:** download `EduAnswer.exe` from the [latest release](../../releases/latest)
-and run it. Windows 10 or 11, nothing else needed.
+## Reviewing a quiz
 
-**From source:**
+<img src="images/answers.png" width="360" alt="EduAnswer with sample biology answers, question 4 selected and question 9 marked Not answered">
 
-```
-pip install -r requirements.txt
-python EduAnswer.py
-```
+| To… | Use… |
+| --- | --- |
+| Find a question | Type its number in **Jump to** or click the row. |
+| Move through answers | Press ↑ or ↓ while the list or **Jump to** has focus. |
+| Copy the selected answer | Click **Copy answer**. The question number isn't copied. |
+| Find a missing answer | Click the **unanswered** count. It wraps to the first gap after the last one. |
+| Change quizzes | Click **New quiz**. **Cancel** returns to the list before you submit a new link. |
 
-Python 3.12 or newer.
+Only one quiz runs at a time. Starting a new request clears the old answers so you can't accidentally copy one after a failed request.
 
-## Setup
+## Connection and answer problems
 
-The settings window opens on first start and from the **Settings** button later.
+| Problem | What to check |
+| --- | --- |
+| Educake login or quiz access fails | Sign in with the same account in your browser and check that you can open the link. |
+| **Fetch models** fails | Check the base URL and key. If the server doesn't expose `/models`, type the model ID manually. |
+| 401, 403 or 404 from the model server | Check the key, model permissions and endpoint path. Many servers require `/v1` in the base URL. |
+| The model rejects temperature | Clear **Temperature** in Settings to omit the parameter. |
+| Image answers are missing | Choose a model that accepts images. Under **Model options**, enable a separate connection for images if needed. Blank image URL and key fields reuse the main connection's values. |
+| Timeout or unusable JSON | Text questions and image questions are sent in separate batches. Check the model's context limit and whether it can return a JSON array. |
 
-| Field | Notes |
-| :--- | :--- |
-| Educake username / password | Your normal Educake student login. |
-| Base URL | The API root, e.g. `https://api.openai.com/v1` or `http://localhost:1234/v1`. |
-| API key | Leave empty for local servers that don't check one. |
-| Model | Type it, or press **Fetch models** to list what `GET /models` returns. |
-| Temperature | `0.1` by default. Leave it empty for models that reject the parameter. |
-| Separate connection for images | Off = the text model answers image questions too. On = the image model gets its own base URL, key and model ID. |
+## Run from source
 
-**Test connection** sends one short prompt to the model in the form and reports the
-reply or the concrete error. Nothing is written to disk until you press **Save**.
+From the repository root in PowerShell, with Python 3.12 and Tk installed:
 
-### Quiz URLs
-
-Paste the URL from your browser:
-
-```
-https://my.educake.co.uk/my-educake/quiz/196512757
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe EduAnswer.py
 ```
 
-A trailing `/true` is fine - only the numeric quiz ID is used.
+## Test and build on Windows
 
-## Settings file
+The tests open temporary windows and use sample data. They don't need an Educake account or model server.
 
-Settings live in `settings.json` next to the script (or next to the exe):
-
-```json
-{
-  "educake_username": "you@example.com",
-  "educake_password": "plain text",
-  "base_url": "https://api.openai.com/v1",
-  "api_key": "sk-...",
-  "model": "gpt-4.1-mini",
-  "temperature": "0.1",
-  "image_base_url": "",
-  "image_api_key": "",
-  "image_model": ""
-}
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -v
+.\.venv\Scripts\python.exe -m pip install pyinstaller
+.\.venv\Scripts\python.exe -m PyInstaller --onefile --noconsole --name EduAnswer --collect-data customtkinter --icon images/EduAnswerLogo.ico EduAnswer.py
 ```
 
-> **Warning:** this is plain JSON. The Educake password and any API key in it are
-> readable by anything that can open the file. Keep it off shared drives and out of
-> version control - `.gitignore` already excludes it.
+The executable is `dist/EduAnswer.exe`. The [GitHub Actions workflow](.github/workflows/build.yml) tests and packages Windows builds. Pushing an annotated `v*` tag also publishes the executable and its checksum, using the tag message as release notes.
 
-## Troubleshooting
-
-| Message | Likely cause |
-| :--- | :--- |
-| The API key was rejected (401) | Key is wrong, expired, or belongs to another provider. |
-| This key may not use that model (403) | The key lacks access to the model you picked. |
-| Model or endpoint not found (404) | Model ID typo, or the base URL is missing `/v1`. |
-| Rate limit reached (429) | Wait, or use a different key/provider. |
-| The AI server did not respond in time | Slow server or a very large quiz - try again or split the quiz. |
-| Could not reach the AI server | Wrong host/port, server not running, or no connection. |
-| The model did not return usable JSON | Model too small or too chatty - pick another model. |
-| Educake login failed | Check the username and password in Settings. |
-| Could not read that quiz | Bad URL, or the account isn't enrolled in that quiz. |
-
-## Build the executable
-
-```
-pip install -r requirements.txt pyinstaller
-pyinstaller --onefile --noconsole --name EduAnswer --icon images/EduAnswerLogo.ico EduAnswer.py
-```
-
-The result is `dist/EduAnswer.exe`.
-[`.github/workflows/build.yml`](.github/workflows/build.yml) runs the same command
-on a Windows runner and uploads the exe as an artifact.
-
-## Limitations
-
-- Answers come from an AI model and are not always correct. Check them.
-- Image questions only work if the chosen model accepts image input.
-- Each group of questions goes out as a single request, so a server with a small
-  context window fails the whole group instead of returning partial answers.
-- No streaming and no cancel button; one quiz runs at a time.
-- Windows only. The old Linux and macOS builds are gone.
-
-## Disclaimers
-
-This began as a learning project about HTTP sessions, XSRF tokens, JWTs and API
-calls, and that is still the point. It changes nothing on Educake's servers: it
-reads quiz data your own account can already access and asks an AI model about it.
-
-What you do with the answers is your responsibility, not the authors'. Using it to
-cheat on schoolwork is your call and your risk.
+To verify a download, run `Get-FileHash .\EduAnswer.exe -Algorithm SHA256` in PowerShell and compare the hash with `EduAnswer.exe.sha256` from the same release.
 
 ## License
 
-GPL-3.0, inherited from the upstream project. See [LICENSE](LICENSE).
+Forked from [kJustCoding/EduAnswer](https://github.com/kJustCoding/EduAnswer). Licensed under [GPL-3.0](LICENSE).
