@@ -609,75 +609,103 @@ class QuizWindow(tk.CTk):
 # ----------
 
 def open_settings(root, current: dict) -> dict | None:
-    ui = root.queue.put
-    label_font = tk.CTkFont(size=12, weight="bold")
-    window = tk.CTkToplevel(root)
+    window = tk.CTkToplevel(root, fg_color=BG)
     window.title("Settings")
     window.geometry("520x680")
     window.minsize(460, 420)
     window.transient(root)
     window.grab_set()
+    window.bind("<Escape>", lambda _: window.destroy())
+    saved = {}
 
-    saved: dict = {}
+    def ui(callback):
+        # A connection check can finish after the dialog has closed.
+        root.queue.put(lambda: callback() if window.winfo_exists() else None)
 
-    content = tk.CTkScrollableFrame(window, fg_color="transparent")
-    content.pack(fill="both", expand=True, padx=4, pady=(4, 0))
+    footer = tk.CTkFrame(window, fg_color=PANEL, corner_radius=0)
+    footer.pack(side="bottom", fill="x")
+    message_label = tk.CTkLabel(footer, text="", text_color=TEXT, wraplength=415,
+                                justify="left", anchor="w", height=1)
+    message_label.pack(fill="x", padx=16, pady=(6, 0))
+    save_button = button(footer, "Save", None, primary=True)
+    save_button.pack(side="right", padx=(8, 16), pady=(4, 12))
+    button(footer, "Cancel", window.destroy).pack(side="right", pady=(4, 12))
 
-    def entry(**kwargs):
-        return lambda parent: tk.CTkEntry(parent, fg_color="gray20", border_color="purple", **kwargs)
+    content = tk.CTkScrollableFrame(window, fg_color=BG, corner_radius=0)
+    content.pack(fill="both", expand=True, padx=(10, 2))
+    section_font = tk.CTkFont(size=16, weight="bold")
 
-    def row(label, factory, value=""):
-        # The widget must be created inside the frame, or pack stacks it in the window.
+    def section(text):
+        tk.CTkLabel(content, text=text, font=section_font, text_color=ACCENT,
+                    anchor="w").pack(fill="x", padx=8, pady=(14, 3))
+
+    def reveal(frame):
+        canvas = content.master
+        y = frame.winfo_y()
+        if y < canvas.canvasy(0) or y + frame.winfo_height() > canvas.canvasy(canvas.winfo_height()):
+            canvas.yview_moveto(max(0, y - 50) / max(1, content.winfo_height()))
+
+    def row(label, key, *, secret=False):
         frame = tk.CTkFrame(content, fg_color="transparent")
         frame.pack(fill="x", padx=8, pady=3)
-        tk.CTkLabel(frame, text=label, width=110, anchor="w").pack(side="left")
-        widget = factory(frame)
-        widget.pack(side="left", fill="x", expand=True)
-        if isinstance(widget, tk.CTkComboBox):
-            widget.set(value)
+        tk.CTkLabel(frame, text=label, width=116, anchor="w", text_color=TEXT).pack(side="left")
+        if key == "model":
+            widget = tk.CTkComboBox(frame, values=[], height=34, fg_color=FIELD, border_width=1,
+                                    border_color="#65616f", button_color="#494258",
+                                    button_hover_color=SELECTED, dropdown_fg_color=PANEL)
+            widget.set(current[key])
         else:
+            widget = field(frame, show="*" if secret else "")
+            value = current[key]
+            if key == "image_model" and not value:
+                value = current.get("inactive_image_model", "")
             widget.insert(0, value)
+        widget.pack(side="left", fill="x", expand=True)
+        widget.bind("<FocusIn>", lambda _: reveal(frame))
         return widget
 
     def hint(text):
-        tk.CTkLabel(content, text=text, font=tk.CTkFont(size=10), text_color="gray60",
-                    anchor="w", wraplength=440).pack(fill="x", padx=(126, 8))
-
-    def section(text):
-        tk.CTkLabel(content, text=text, font=label_font, anchor="w").pack(fill="x", padx=8, pady=(12, 2))
+        tk.CTkLabel(content, text=text, font=("Segoe UI", 12), text_color=MUTED,
+                    anchor="w", justify="left", wraplength=290).pack(fill="x", padx=(124, 8))
 
     section("Educake login")
-    username_entry = row("Username", entry(), current["educake_username"])
-    password_entry = row("Password", entry(show="*"), current["educake_password"])
+    username_entry = row("Username", "educake_username")
+    password_entry = row("Password", "educake_password", secret=True)
 
-    section("AI connection")
-    base_entry = row("Base URL", entry(), current["base_url"])
-    key_entry = row("API key", entry(show="*"), current["api_key"])
-    hint("Leave the key empty for local servers that need none.")
-
-    model_box = row("Model", lambda parent: tk.CTkComboBox(
-        parent, values=[], fg_color="gray20", border_color="purple",
-        dropdown_fg_color="gray20"), current["model"])
-
+    section("Model connection")
+    base_entry = row("Base URL", "base_url")
+    key_entry = row("API key", "api_key", secret=True)
+    hint("Leave blank if your server needs no key.")
+    model_box = row("Model", "model")
     model_row = tk.CTkFrame(content, fg_color="transparent")
-    model_row.pack(fill="x", padx=(126, 8), pady=(4, 4))
-    fetch_button = tk.CTkButton(model_row, text="Fetch models", width=110, fg_color="gray22",
-                                border_color="purple", border_width=2, hover_color="purple")
+    model_row.pack(fill="x", padx=(124, 8), pady=4)
+    fetch_button = button(model_row, "Fetch models", None, width=110)
     fetch_button.pack(side="left")
-    test_button = tk.CTkButton(model_row, text="Test connection", width=120, fg_color="gray22",
-                               border_color="purple", border_width=2, hover_color="purple")
-    test_button.pack(side="left", padx=6)
+    test_button = button(model_row, "Test connection", None, width=126)
+    test_button.pack(side="left", padx=8)
+    for control in (fetch_button, test_button):
+        tkinter.Misc.bind(control, "<FocusIn>", lambda _: reveal(model_row), add="+")
 
-    temperature_entry = row("Temperature", entry(), current["temperature"])
-    hint("Leave empty for models that reject the parameter.")
+    section("Model options")
+    temperature_entry = row("Temperature", "temperature")
+    hint("Leave blank if your model rejects temperature.")
+    separate_switch = tk.CTkSwitch(content, text="Use a separate connection for images",
+                                   progress_color=SELECTED, button_color=ACCENT,
+                                   button_hover_color="#dbcbff")
+    separate_switch.pack(fill="x", padx=8, pady=12)
+    tkinter.Frame.configure(separate_switch, takefocus=1)
+    tkinter.Misc.bind(separate_switch, "<space>", lambda _: separate_switch.toggle())
+    tkinter.Misc.bind(separate_switch, "<Return>", lambda _: separate_switch.toggle())
 
-    section("Image questions")
-    separate_switch = tk.CTkSwitch(content, text="Use a separate connection for images")
-    separate_switch.pack(fill="x", padx=8, pady=4)
+    def focus_switch(_):
+        reveal(separate_switch)
+        separate_switch.configure(text_color=ACCENT)
 
-    image_base = row("Image base URL", entry(), current["image_base_url"])
-    image_key = row("Image API key", entry(show="*"), current["image_api_key"])
-    image_model = row("Image model", entry(), current["image_model"])
+    tkinter.Misc.bind(separate_switch, "<FocusIn>", focus_switch)
+    tkinter.Misc.bind(separate_switch, "<FocusOut>", lambda _: separate_switch.configure(text_color=TEXT))
+    image_base = row("Image base URL", "image_base_url")
+    image_key = row("Image API key", "image_api_key", secret=True)
+    image_model = row("Image model", "image_model")
     image_rows = [image_base.master, image_key.master, image_model.master]
 
     def toggle_image_fields():
@@ -686,19 +714,15 @@ def open_settings(root, current: dict) -> dict | None:
                 frame.pack(fill="x", padx=8, pady=3)
             else:
                 frame.pack_forget()
+        if separate_switch.get():
+            window.after_idle(lambda: content.master.yview_moveto(1))
 
-    separate_switch.configure(command=toggle_image_fields)
     if current["image_model"].strip():
         separate_switch.select()
-    toggle_image_fields()
-
-    footer = tk.CTkFrame(window, fg_color="transparent")
-    footer.pack(fill="x", padx=12, pady=(4, 10))
-    message_label = tk.CTkLabel(footer, text="", wraplength=470, justify="left")
-    message_label.pack(fill="x")
-    save_button = tk.CTkButton(footer, text="Save", fg_color="gray22", border_color="purple",
-                               border_width=2, hover_color="purple")
-    save_button.pack(pady=(6, 0))
+    else:
+        toggle_image_fields()
+    separate_switch.configure(command=toggle_image_fields)
+    username_entry.focus_set()
 
     def report(text):
         ui(lambda: message_label.configure(text=text))
@@ -755,6 +779,8 @@ def open_settings(root, current: dict) -> dict | None:
             "image_api_key": image_key.get().strip(),
             "image_model": image_model.get().strip() if separate_switch.get() else "",
         }
+        if not separate_switch.get() and image_model.get().strip():
+            new["inactive_image_model"] = image_model.get().strip()
         if not all([new["educake_username"], new["educake_password"], new["base_url"], new["model"]]):
             report("Educake username, password, base URL and model are required.")
             return
@@ -765,7 +791,11 @@ def open_settings(root, current: dict) -> dict | None:
             report("Temperature must be a number, or empty.")
             return
 
-        save_settings(new)
+        try:
+            save_settings(new)
+        except OSError:
+            report("Could not save settings. Check the folder's write permissions.")
+            return
         saved.update(new)
         window.destroy()
 

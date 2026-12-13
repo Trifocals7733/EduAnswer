@@ -1,4 +1,6 @@
+import tempfile
 import threading
+from pathlib import Path
 import time
 import unittest
 from unittest.mock import patch
@@ -28,6 +30,91 @@ class WindowTests(unittest.TestCase):
             self.win.update()
             self.assertLess(time.monotonic(), deadline)
             time.sleep(.01)
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.enterContext(patch.object(app, 'SETTINGS_PATH', Path(folder.name) / 'settings.json'))
+
+    def test_setup(self):
+        with patch.object(app, 'QuizWindow') as factory:
+            window = factory.return_value
+            app.build_window(SAMPLE)
+            window.after_idle.assert_not_called()
+            for key in ('educake_username', 'educake_password', 'model'):
+                app.build_window({**SAMPLE, key: ''})
+                window.after_idle.assert_called_once_with(window.edit_settings)
+                window.reset_mock()
+
+    def dialog(self, settings, interact):
+        def visit(window):
+            for child in window.winfo_children():
+                yield child
+                yield from visit(child)
+
+        def inspect(window):
+            try:
+                window.geometry('460x420')
+                window.update()
+                widgets = list(visit(window))
+                controls = {c.cget('text'): c for c in widgets if isinstance(c, app.tk.CTkButton)}
+                entries = [c for c in widgets if isinstance(c, app.tk.CTkEntry)]
+                switch = next(c for c in widgets if isinstance(c, app.tk.CTkSwitch))
+                self.assertTrue(controls['Save'].winfo_ismapped())
+                interact(controls, entries, switch)
+            finally:
+                if window.winfo_exists():
+                    window.destroy()
+
+        with patch.object(self.win, 'wait_window', inspect):
+            return app.open_settings(self.win, settings)
+
+    def test_image_settings(self):
+        initial = dict(SAMPLE, image_model='vision', image_api_key='sample-key')
+        def disable(buttons, entries, switch):
+            self.assertTrue(switch.get())
+            switch.toggle()
+            self.assertFalse(entries[-1].master.winfo_manager())
+            buttons['Save'].invoke()
+        self.dialog(initial, disable)
+        saved = app.load_settings()
+        self.assertEqual(saved['image_api_key'], 'sample-key')
+        self.assertEqual(app.connection_settings(saved, True)[2], 'demo')
+
+        def cancel(buttons, entries, switch):
+            self.assertFalse(switch.get())
+            switch.toggle()
+            self.assertEqual(entries[-1].get(), 'vision')
+            entries[0].insert(0, 'changed')
+            buttons['Cancel'].invoke()
+        self.assertIsNone(self.dialog(saved, cancel))
+        self.assertEqual(app.load_settings(), saved)
+
+    @patch('EduAnswer.make_client')
+    @patch('EduAnswer.chat', return_value='ok')
+    def test_connection_controls(self, chat, client):
+        client.return_value.models.list.return_value.data = []
+        def check(buttons, entries, switch):
+            def feedback(prefix):
+                return any(isinstance(c, app.tk.CTkLabel) and c.cget('text').startswith(prefix)
+                           for c in buttons['Save'].master.winfo_children())
+            buttons['Fetch models'].invoke()
+            self.wait_for(lambda: feedback('0 model'))
+            buttons['Test connection'].invoke()
+            self.wait_for(lambda: feedback('Connection works'))
+            chat.assert_called_once()
+            entries[4].insert(0, 'invalid')
+            buttons['Save'].invoke()
+            self.wait_for(lambda: feedback('Temperature must'))
+            self.assertFalse(app.SETTINGS_PATH.exists())
+            client.side_effect = ValueError('offline')
+            buttons['Test connection'].invoke()
+            self.wait_for(lambda: feedback('Test failed'))
+            buttons['Fetch models'].invoke()
+            self.wait_for(lambda: feedback('Could not fetch'))
+            buttons['Save'].invoke()
+        self.dialog(SAMPLE, check)
+        self.wait_for(self.win.queue.empty)
 
     def test_navigation(self):
         w = self.win
