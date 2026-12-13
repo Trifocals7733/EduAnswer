@@ -6,7 +6,7 @@ any OpenAI-compatible /chat/completions endpoint for the answers.
 
 import base64
 import json
-import os
+import tkinter
 import queue
 import sys
 import threading
@@ -305,126 +305,312 @@ def answer_quiz(url: str, settings: dict, status) -> tuple[list[tuple[int, str]]
 # UI
 # ----------
 
-root = tk.CTk()
-root.geometry("430x720")
-root.minsize(400, 600)
-root.title(APP_TITLE)
-root.grid_columnconfigure(0, weight=1)
-
-settings = load_settings()
-label_font = tk.CTkFont(size=12, weight="bold")
-
-title_label = tk.CTkLabel(root, text="EduAnswer", font=tk.CTkFont(size=23, weight="bold"))
-status_label = tk.CTkLabel(root, text="Paste an Educake quiz URL to start.", wraplength=390)
-status_label.grid(row=1, column=0, padx=10, sticky="ew")
-
-url_row = tk.CTkFrame(root, fg_color="transparent")
-url_row.grid(row=2, column=0, padx=10, pady=8, sticky="ew")
-url_row.grid_columnconfigure(0, weight=1)
-
-url_entry = tk.CTkEntry(url_row, corner_radius=30, border_color="purple", border_width=2,
-                        fg_color="gray20", placeholder_text="Paste the quiz URL")
-url_entry.grid(row=0, column=0, sticky="ew", padx=(0, 6))
-
-start_button = tk.CTkButton(url_row, width=90, corner_radius=30, text="Confirm",
-                            fg_color="gray22", border_color="purple", border_width=2,
-                            hover_color="purple")
-start_button.grid(row=0, column=1)
-
-answers_box = tk.CTkScrollableFrame(root, width=390, corner_radius=12, fg_color="gray20",
-                                    border_color="purple", border_width=2)
-answers_box.grid(row=3, column=0, padx=10, pady=4, sticky="nsew")
-root.grid_rowconfigure(3, weight=1)
-
-search_row = tk.CTkFrame(root, fg_color="transparent")
-search_row.grid(row=4, column=0, padx=10, pady=(6, 0), sticky="ew")
-search_row.grid_columnconfigure(0, weight=1)
-
-search_label = tk.CTkLabel(search_row, text="No quiz loaded yet.")
-search_label.grid(row=0, column=0, sticky="w")
-search_entry = tk.CTkEntry(search_row, width=70, corner_radius=30, border_color="purple",
-                           border_width=1, placeholder_text="No.")
-search_entry.grid(row=0, column=1)
-
-search_answer = tk.CTkLabel(root, text="", corner_radius=12, fg_color="gray20",
-                            border_color="purple", border_width=2, wraplength=380)
-search_answer.grid(row=5, column=0, padx=10, pady=6, sticky="ew")
-search_answer.grid_remove()
-
-settings_button = tk.CTkButton(root, width=100, corner_radius=30, text="Settings",
-                               fg_color="gray22", border_color="purple", border_width=2,
-                               hover_color="purple")
-settings_button.grid(row=6, column=0, padx=10, pady=(0, 10), sticky="e")
-
-title_label.grid(row=0, column=0, pady=8)
-
-results: dict[int, str] = {}
+BG, PANEL, FIELD = "#19191e", "#252130", "#141419"
+TEXT, MUTED, ACCENT, AMBER = "#faf9ff", "#c1bfca", "#c7afff", "#eec384"
+SELECTED, LINE = "#51406f", "#37353f"
 
 
-ui_queue: queue.Queue = queue.Queue()
+def button(parent, text, command, *, primary=False, width=92):
+    control = tk.CTkButton(
+        parent, text=text, command=command, width=width, height=34, corner_radius=7,
+        fg_color=ACCENT if primary else "#302e39", text_color="#281844" if primary else TEXT,
+        hover_color="#dac7ff" if primary else "#423c50", border_width=1,
+        border_color=ACCENT if primary else LINE, text_color_disabled="#9993a7",
+    )
+    # CTkButton forwards bind() to its mouse targets, not the focusable frame.
+    tkinter.Frame.configure(control, takefocus=1)
+    tkinter.Misc.bind(control, "<FocusIn>", lambda _: control.configure(border_color="white"))
+    tkinter.Misc.bind(control, "<FocusOut>", lambda _: control.configure(border_color=ACCENT if primary else LINE))
+    for key in ("<Return>", "<space>"):
+        tkinter.Misc.bind(control, key, lambda _: control.invoke())
+    return control
 
 
-def ui(callback):
-    # Tk must be touched from the main thread only, so workers post callbacks here.
-    ui_queue.put(callback)
+def field(parent, **options):
+    entry = tk.CTkEntry(parent, height=34, fg_color=FIELD, border_width=1,
+                        border_color="#65616f", text_color=TEXT, **options)
+    entry.bind("<FocusIn>", lambda _: entry.configure(border_color=ACCENT))
+    entry.bind("<FocusOut>", lambda _: entry.configure(border_color="#65616f"))
+    return entry
 
 
-def pump_ui():
-    # Keep the timer alive first: windows opened with wait_window() run their own
-    # event loop, and settings callbacks must still get through while they do.
-    root.after(50, pump_ui)
-    while True:
+class QuizWindow(tk.CTk):
+    def __init__(self, settings):
+        super().__init__(fg_color=BG)
+        self.settings = settings
+        self.running = False
+        self.results = {}
+        self.rows = {}
+        self.selected = None
+        self.copy_timer = None
+        self.queue = queue.Queue()
+        self.title(APP_TITLE)
+        self.geometry("430x720")
+        self.minsize(400, 600)
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(4, weight=1)
+
+        header = tk.CTkFrame(self, fg_color=PANEL, corner_radius=0)
+        header.grid(row=0, sticky="ew")
+        mark = tkinter.Canvas(header, width=26, height=26, bg=PANEL, highlightthickness=0)
+        mark.pack(side="left", padx=(16, 0))
+        for y, end in ((5, 23), (13, 12), (21, 9)):
+            mark.create_line(3, y, end, y, width=3, fill=ACCENT, capstyle="round")
+        mark.create_line(14, 18, 17, 21, 24, 11, width=3, fill=ACCENT, capstyle="round")
+        tk.CTkLabel(header, text=APP_TITLE, font=tk.CTkFont(size=20, weight="bold"),
+                    text_color=TEXT).pack(side="left", padx=8, pady=16)
+        self.new_button = button(header, "New quiz", self.toggle_form, primary=True)
+        self.new_button.pack(side="left", expand=True, anchor="e")
+        self.settings_button = button(header, "Settings", self.edit_settings, width=80)
+        self.settings_button.pack(side="right", padx=(8, 16))
+
+        self.form = tk.CTkFrame(self, fg_color="transparent")
+        self.form.grid(row=1, sticky="ew", padx=16, pady=(16, 4))
+        self.url_entry = field(self.form, placeholder_text="Paste an Educake quiz link")
+        self.url_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.url_entry.bind("<Return>", lambda _: self.start_quiz())
+        self.start_button = button(self.form, "Get answers", self.start_quiz, primary=True, width=106)
+        self.start_button.pack(side="right")
+        self.status = tk.CTkLabel(self, text="", text_color=MUTED, wraplength=360,
+                                  anchor="w", justify="left")
+        self.status.grid(row=2, sticky="ew", padx=17, pady=4)
+
+        self.nav = tk.CTkFrame(self, fg_color="transparent")
+        self.nav.grid(row=3, sticky="ew", padx=16, pady=10)
+        self.count = tk.CTkLabel(self.nav, text="", font=tk.CTkFont(size=17, weight="bold"))
+        self.count.pack(side="left")
+        self.number = tk.StringVar(self)
+        self.jump_entry = field(self.nav, width=62, textvariable=self.number, justify="center")
+        self.jump_entry.pack(side="right")
+        tk.CTkLabel(self.nav, text="Jump to", text_color=MUTED).pack(side="right", padx=10)
+        self.syncing_number = False
+        self.number.trace_add("write", self.read_number)
+
+        self.empty = tk.CTkFrame(self, fg_color="transparent")
+        self.empty.grid(row=4, pady=(0, 68))
+        tk.CTkLabel(self.empty, text="Open a quiz", text_color=TEXT,
+                    font=tk.CTkFont(size=22, weight="bold")).pack()
+        tk.CTkLabel(self.empty, text="Copy the link from Educake and paste it above.\nYour answers will appear here in question order.",
+                    justify="center", text_color=MUTED).pack(pady=8)
+        self.listing = tk.CTkScrollableFrame(self, fg_color=BG, corner_radius=0)
+        self.listing.grid(row=4, sticky="nsew", padx=(12, 4))
+        tkinter.Frame.configure(self.listing, takefocus=1)
+        self.listing.bind("<Configure>", self.wrap_rows, add="+")
+        for widget in (self.jump_entry, self.listing):
+            widget.bind("<Up>", lambda _: self.move(-1))
+            widget.bind("<Down>", lambda _: self.move(1))
+        self.listing.bind("<FocusIn>", lambda _: self.count.configure(text_color=ACCENT))
+        self.listing.bind("<FocusOut>", lambda _: self.count.configure(text_color=TEXT))
+
+        self.footer = tk.CTkFrame(self, fg_color="#232129", corner_radius=0)
+        self.footer.grid(row=5, sticky="ew")
+        self.missing_button = button(self.footer, "", self.next_missing, width=135)
+        self.missing_button.configure(text_color=AMBER, fg_color="transparent", border_color=LINE)
+        self.missing_button.pack(side="left", padx=12, pady=10)
+        self.copy_button = button(self.footer, "Copy answer", self.copy_answer, width=145)
+        self.copy_button.configure(text_color=ACCENT)
+        self.copy_button.pack(side="right", padx=12)
+        self.show_results([])
+        self.url_entry.focus_set()
+        self.after(50, self.pump_ui)
+
+    def pump_ui(self):
+        # Schedule first: Settings runs its own event loop while waiting for Save.
+        self.after(50, self.pump_ui)
+        while not self.queue.empty():
+            self.queue.get_nowait()()
+
+    def set_status(self, text):
+        self.queue.put(lambda: self.status.configure(text=text))
+
+    def edit_settings(self):
+        new = open_settings(self, self.settings)
+        if new:
+            self.settings = new
+            self.status.configure(text=f"Saved. Using {new['model']}.")
+
+    def toggle_form(self):
+        if self.form.winfo_manager():
+            self.form.grid_remove()
+            self.new_button.configure(text="New quiz")
+        else:
+            self.form.grid()
+            self.new_button.configure(text="Cancel")
+            self.url_entry.focus_set()
+            self.url_entry.select_range(0, "end")
+
+    def wrap_rows(self, event):
+        width = max(120, int(event.width / self.listing._get_widget_scaling()) - 72)
+        for _, _, label in self.rows.values():
+            if label.cget("wraplength") != width:
+                label.configure(wraplength=width)
+
+    def show_results(self, rows: list[tuple[int, str]]):
+        for frame, _, _ in self.rows.values():
+            frame.destroy()
+        self.rows.clear()
+        self.selected = None
+        self.results = dict(rows)
+        self.missing = [n for n, value in rows if not value]
+        self.count.configure(text=f"Answers  ·  {len(rows)}")
+        self.missing_button.configure(text=f"{len(self.missing)} unanswered" if self.missing else "All answered",
+                                      state="normal" if self.missing else "disabled")
+        if rows:
+            self.empty.grid_remove()
+            self.listing.grid()
+            self.nav.grid()
+            self.footer.grid()
+            self.form.grid_remove()
+            self.new_button.configure(text="New quiz")
+            self.new_button.pack(side="left", expand=True, anchor="e", before=self.settings_button)
+        else:
+            self.listing.grid_remove()
+            self.nav.grid_remove()
+            self.footer.grid_remove()
+            if not self.running:
+                self.empty.grid()
+            self.form.grid()
+            self.new_button.pack_forget()
+
+        for n, answer in rows:
+            row = tk.CTkFrame(self.listing, fg_color=BG, corner_radius=8, cursor="hand2")
+            row.pack(fill="x", pady=1)
+            number = tk.CTkLabel(row, text=f"{n:02}", text_color=MUTED, width=32,
+                                 height=24, corner_radius=5, font=("Segoe UI", 13, "bold"))
+            number.pack(side="left", padx=(8, 10), pady=9, anchor="n")
+            label = tk.CTkLabel(row, text=answer or "Not answered", anchor="w", justify="left",
+                                wraplength=300, font=("Segoe UI", 16), text_color=TEXT if answer else AMBER)
+            label.pack(side="left", fill="x", expand=True, padx=(0, 12), pady=7)
+            self.rows[n] = row, number, label
+            for widget in (row, number, label):
+                widget.bind("<Button-1>", lambda _, n=n: self.select_row(n))
+        self.jump(next(iter(self.results), None))
+
+    def select_row(self, n):
+        self.listing.focus_set()
+        self.jump(n, center=False)
+
+    def read_number(self, *_):
+        if self.syncing_number:
+            return
+        value = self.number.get()
+        n = int(value) if value.isascii() and value.isdigit() and len(value) <= 9 else None
+        self.jump(n, typed=True)
+
+    def jump(self, number, *, typed=False, center=True):
+        if self.copy_timer:
+            self.after_cancel(self.copy_timer)
+            self.copy_timer = None
+        if self.selected is not None:
+            row, tile, label = self.rows[self.selected]
+            label.configure(font=("Segoe UI", 16))
+            row.configure(fg_color=BG)
+            tile.configure(fg_color="transparent", text_color=MUTED)
+        self.selected = number if number in self.results else None
+        if not typed:
+            value = str(number) if number is not None else ""
+            self.syncing_number = True
+            self.number.set(value)
+            self.syncing_number = False
+        self.jump_entry.configure(text_color=AMBER if self.number.get() and not self.selected else TEXT)
+        if self.selected is not None:
+            row, tile, label = self.rows[number]
+            label.configure(font=("Segoe UI", 16, "bold"))
+            row.configure(fg_color=SELECTED)
+            tile.configure(fg_color="#dac7ff", text_color="#31214f")
+            if center:
+                self.after_idle(self.reveal_selected)
+        self.reset_copy()
+
+    def reveal_selected(self):
+        if self.selected is None:
+            return
+        row = self.rows[self.selected][0]
+        canvas = self.listing.master
+        top = row.winfo_y() - max(0, canvas.winfo_height() - row.winfo_height()) / 2
+        canvas.yview_moveto(max(0, top) / max(1, self.listing.winfo_height()))
+
+    def move(self, step):
+        numbers = list(self.results)
+        if numbers:
+            index = numbers.index(self.selected) + step if self.selected is not None else 0
+            self.jump(numbers[max(0, min(index, len(numbers) - 1))])
+        return "break"
+
+    def next_missing(self):
+        self.jump(next((n for n in self.missing if n > (self.selected or 0)), self.missing[0]))
+
+    def reset_copy(self):
+        self.copy_timer = None
+        available = bool(self.results.get(self.selected))
+        self.copy_button.configure(text=f"Copy answer {self.selected}" if available else "No answer",
+                                   state="normal" if available else "disabled")
+
+    def copy_answer(self):
+        answer = self.results.get(self.selected)
+        if not answer:
+            return
         try:
-            ui_queue.get_nowait()()
-        except queue.Empty:
-            break
+            self.clipboard_clear()
+            self.clipboard_append(answer)
+        except tkinter.TclError:
+            self.status.configure(text="Clipboard unavailable. Try copying again.")
+            return
+        if self.copy_timer:
+            self.after_cancel(self.copy_timer)
+        self.copy_button.configure(text="Copied")
+        self.copy_timer = self.after(1200, self.reset_copy)
 
+    def start_quiz(self):
+        if self.running:
+            return
+        url = self.url_entry.get().strip()
+        try:
+            parse_quiz_id(url)
+        except EducakeError as exc:
+            self.status.configure(text=str(exc))
+            return
+        if not self.settings["model"].strip():
+            self.status.configure(text="Set up a model in Settings first.")
+            return
+        self.running = True
+        self.empty.grid_remove()
+        self.show_results([])
+        self.status.configure(text="Connecting to Educake…")
+        for control in (self.start_button, self.url_entry, self.settings_button):
+            control.configure(state="disabled")
 
-def set_status(text: str):
-    ui(lambda: status_label.configure(text=text))
+        def work():
+            try:
+                rows, warnings = answer_quiz(url, self.settings, self.set_status)
+                message = " ".join(["Check answers for accuracy." if rows else "No answers returned.", *warnings])
+            except Exception as exc:
+                rows = []
+                message = str(exc) if isinstance(exc, EducakeError) else describe_error(exc)
+            self.queue.put(lambda: self.finish_quiz(rows, message))
 
+        threading.Thread(target=work, daemon=True).start()
 
-def show_results(rows: list[tuple[int, str]]):
-    for child in answers_box.winfo_children():
-        child.destroy()
-    results.clear()
-
-    for number, answer in rows:
-        results[number] = answer
-        frame = tk.CTkFrame(answers_box, corner_radius=12, fg_color="gray20",
-                            border_color="purple", border_width=1)
-        frame.pack(fill="x", pady=2)
-        tk.CTkLabel(
-            frame, text=f"Q{number}. {answer}" if answer else f"Q{number}. No answer received",
-            anchor="w", justify="left", wraplength=340,
-            text_color="white" if answer else "gray60",
-        ).pack(fill="x", padx=12, pady=6)
-
-    search_label.configure(text=f"{len(rows)} question(s) in this quiz. Search for question ")
-
-
-def show_search_answer(text: str):
-    search_answer.configure(text=text)
-    search_answer.grid()
-
-
-def search_answer_by_number(_event=None):
-    try:
-        number = int(search_entry.get())
-    except ValueError:
-        show_search_answer("Type a question number.")
-        return
-    show_search_answer(results.get(number) or f"Question {number} could not be found.")
-
-
-search_entry.bind("<KeyRelease>", search_answer_by_number)
+    def finish_quiz(self, rows, message):
+        self.running = False
+        for control in (self.start_button, self.url_entry, self.settings_button):
+            control.configure(state="normal")
+        self.status.configure(text=message)
+        self.show_results(rows)
+        if rows:
+            self.jump_entry.focus_set()
+            self.jump_entry.select_range(0, "end")
+        else:
+            self.url_entry.focus_set()
 
 
 # ----------
 # SETTINGS WINDOW
 # ----------
 
-def open_settings(current: dict) -> dict | None:
+def open_settings(root, current: dict) -> dict | None:
+    ui = root.queue.put
+    label_font = tk.CTkFont(size=12, weight="bold")
     window = tk.CTkToplevel(root)
     window.title("Settings")
     window.geometry("520x680")
@@ -592,61 +778,13 @@ def open_settings(current: dict) -> dict | None:
     return saved or None
 
 
-# ----------
-# MAIN WINDOW WIRING
-# ----------
-
-running = threading.Event()
-
-
-def start_quiz():
-    global settings
-    if running.is_set():
-        return
-    url = url_entry.get().strip()
-    if not url:
-        set_status("Paste an Educake quiz URL first.")
-        return
-    if not settings["model"].strip():
-        set_status("Set up a model in Settings first.")
-        return
-
-    running.set()
-    start_button.configure(state="disabled")
-    root.configure(cursor="watch")
-
-    def work():
-        try:
-            rows, warnings = answer_quiz(url, settings, set_status)
-        except EducakeError as exc:
-            set_status(str(exc))
-        except Exception as exc:
-            set_status(describe_error(exc))
-        else:
-            ui(lambda: show_results(rows))
-            message = "Done. Answers are not always correct - check them."
-            set_status(" ".join([message] + warnings))
-        finally:
-            ui(lambda: (running.clear(), start_button.configure(state="normal"),
-                        root.configure(cursor="")))
-
-    threading.Thread(target=work, daemon=True).start()
+def build_window(settings: dict) -> QuizWindow:
+    tk.set_appearance_mode("dark")
+    window = QuizWindow(settings)
+    if not (settings["educake_username"] and settings["educake_password"] and settings["model"]):
+        window.after_idle(window.edit_settings)
+    return window
 
 
-def open_settings_clicked():
-    global settings
-    new = open_settings(settings)
-    if new:
-        settings = new
-        set_status(f"Saved. Using {settings['model']}.")
-
-
-start_button.configure(command=start_quiz)
-settings_button.configure(command=open_settings_clicked)
-
-if not (settings["educake_username"] and settings["educake_password"] and settings["model"]):
-    ui(open_settings_clicked)
-
-pump_ui()
-root.protocol("WM_DELETE_WINDOW", lambda: (root.destroy(), os._exit(0)))
-root.mainloop()
+if __name__ == "__main__":
+    build_window(load_settings()).mainloop()
