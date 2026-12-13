@@ -1,164 +1,132 @@
-# EduAnswer V1.0.1 
-### ℹ️ A Python-based GUI that answers and displays Educake answers
-***(Now with a MacOS version)***
+# EduAnswer
+
+A Windows desktop app that reads an Educake quiz with your own student account and
+asks **any OpenAI-compatible model** for the answers.
 
+Fork of [kJustCoding/EduAnswer](https://github.com/kJustCoding/EduAnswer), rewritten
+around `/chat/completions` instead of one hard-coded AI vendor: OpenAI, OpenRouter,
+Groq, LM Studio, Ollama, vLLM or anything else that speaks the same protocol.
 
+## What it does
+
+1. Logs into Educake with the credentials you saved - XSRF token, login POST, then
+   the session JWT.
+2. Reads the quiz JSON for the ID in the URL you paste.
+3. Sends every text question and its choices to the text model in one request and
+   asks for a JSON array of `{"id", "answer"}`.
+4. Downloads each question image through your own Educake session and sends the
+   image data itself to the image model, so images behind the login still work.
+5. Validates the reply and shows the answers in quiz order. Questions that come
+   back missing or unparseable are marked instead of silently dropped.
 
-| ***Windows*** | ***Linux*** |
-| :---: | :---: |
-| ![Alt Text 1](images/EduAnswerOnWindows.png) | ![Working on it...](images/EduAnswerOnLinux.png) |
+Only the questions, the choices and the images are sent to the AI provider. Your
+Educake password and session cookies never leave your machine.
 
+## Install
+
+**Prebuilt:** download `EduAnswer.exe` from the latest build artifact and run it.
+Windows 10 or 11, nothing else needed.
 
-***This repository contains 2 main versions of the code:***
-<br>
-- The original Python file *(commented and documented for easy understanding and addition)*
-- Applications for:
+**From source:**
 
-  * Windows
-  * Linux *(Linux executable file provided, so you might want to convert it to a .desktop)*
-  * MacOS ***(Newly added)*** 
+```
+pip install -r requirements.txt
+python EduAnswer.py
+```
 
-<br>
+Python 3.12 or newer.
 
-## Table of Contents
+## Setup
 
-<h3><a href="#-requirements">&emsp; 🛠️ Requirements</a></h3>
-<h3><a href="#-installation-guide">&emsp; 🚀 Installation Guide</a></h3>
-<h3><a href="#-setup-guide">&emsp; 📖 Setup Guide</a></h3>
-<h3><a href="#-disclaimers">&emsp; ⚠️ Disclaimers</a></h3>
-  
-<br>
-<br>
+The settings window opens on first start and from the **Settings** button later.
 
+| Field | Notes |
+| :--- | :--- |
+| Educake username / password | Your normal Educake student login. |
+| Base URL | The API root, e.g. `https://api.openai.com/v1` or `http://localhost:1234/v1`. |
+| API key | Leave empty for local servers that don't check one. |
+| Model | Type it, or press **Fetch models** to list what `GET /models` returns. |
+| Temperature | `0.1` by default. Leave it empty for models that reject the parameter. |
+| Separate connection for images | Off = the text model answers image questions too. On = the image model gets its own base URL, key and model ID. |
 
-## 🛠️ Requirements
+**Test connection** sends one short prompt to the model in the form and reports the
+reply or the concrete error. Nothing is written to disk until you press **Save**.
 
-### **Prerequisites *(for Python file)***
-- **Python 3.12+**
-- External **PIP** library ***'curl_cffi'*** installed
-- External **PIP** library ***'google-genai'*** installed
-- External **PIP** library ***'customtkinter'*** installed
-- Internet connection
+### Quiz URLs
 
-### **Prerequisites *(for Application)***
-- Internet connection
-- Permissions to run file
-- A valid **Google Gemini** API key (explained in Installation Guide)
+Paste the URL from your browser:
 
-### **Program requirements**
-- URL to the quiz that you want to access (must not end in /true, remove the /true in that case)
-- Valid **Educake** username (can be the email assigned to **Educake** account)
-- Valid **Educake** password
-<br>
+```
+https://my.educake.co.uk/my-educake/quiz/196512757
+```
 
-## 🚀 Installation Guide
+A trailing `/true` is fine - only the numeric quiz ID is used.
 
-### <ins>**For application**</ins>
+## Settings file
 
-<br>
+Settings live in `settings.json` next to the script (or next to the exe):
 
-#### On Windows
+```json
+{
+  "educake_username": "you@example.com",
+  "educake_password": "plain text",
+  "base_url": "https://api.openai.com/v1",
+  "api_key": "sk-...",
+  "model": "gpt-4.1-mini",
+  "temperature": "0.1",
+  "image_base_url": "",
+  "image_api_key": "",
+  "image_model": ""
+}
+```
 
-***1. ) [Click to download the Windows app (codeberg link)](https://codeberg.org/kJustCoding/EduAnswer/raw/branch/main/Windows%20Application/EduAnswer.exe)***
+> **Warning:** this is plain JSON. The Educake password and any API key in it are
+> readable by anything that can open the file. Keep it off shared drives and out of
+> version control - `.gitignore` already excludes it.
 
-***2. ) Double click the downloaded .exe, and when the prompt comes up, uncheck 'Always ask before opening this file' and click 'Run'***
+## Troubleshooting
 
-***3. ) Click 'Run Anyway' if any more prompts come up. Once the program is open, refer to the setup guide further down this page :tada:*** 
+| Message | Likely cause |
+| :--- | :--- |
+| The API key was rejected (401) | Key is wrong, expired, or belongs to another provider. |
+| This key may not use that model (403) | The key lacks access to the model you picked. |
+| Model or endpoint not found (404) | Model ID typo, or the base URL is missing `/v1`. |
+| Rate limit reached (429) | Wait, or use a different key/provider. |
+| The AI server did not respond in time | Slow server or a very large quiz - try again or split the quiz. |
+| Could not reach the AI server | Wrong host/port, server not running, or no connection. |
+| The model did not return usable JSON | Model too small or too chatty - pick another model. |
+| Educake login failed | Check the username and password in Settings. |
+| Could not read that quiz | Bad URL, or the account isn't enrolled in that quiz. |
 
-<br> 
+## Build the executable
 
-#### On MacOS
+```
+pip install -r requirements.txt pyinstaller
+pyinstaller --onefile --noconsole --name EduAnswer --icon images/EduAnswerLogo.ico EduAnswer.py
+```
 
-***1. ) [Click to download the MacOS app (codeberg link)](https://codeberg.org/kJustCoding/EduAnswer/raw/branch/main/MacOS%20Application/EduAnswer-macOS.zip)***
+The result is `dist/EduAnswer.exe`.
+[`.github/workflows/build.yml`](.github/workflows/build.yml) runs the same command
+on a Windows runner and uploads the exe as an artifact.
 
-***2. ) Double click the downloaded file in Finder to extract it***
+## Limitations
 
-***3. ) Go into the extracted folder and double click the .app file, saying yes to any security prompts :tada:***
+- Answers come from an AI model and are not always correct. Check them.
+- Image questions only work if the chosen model accepts image input.
+- Each group of questions goes out as a single request, so a server with a small
+  context window fails the whole group instead of returning partial answers.
+- No streaming and no cancel button; one quiz runs at a time.
+- Windows only. The old Linux and macOS builds are gone.
 
+## Disclaimers
 
-<br>
+This began as a learning project about HTTP sessions, XSRF tokens, JWTs and API
+calls, and that is still the point. It changes nothing on Educake's servers: it
+reads quiz data your own account can already access and asks an AI model about it.
 
-#### On Linux
+What you do with the answers is your responsibility, not the authors'. Using it to
+cheat on schoolwork is your call and your risk.
 
-***1. ) [Click to download the Linux app (codeberg link)](https://codeberg.org/kJustCoding/EduAnswer/raw/branch/main/Linux%20Application/EduAnswer)***
+## License
 
-***2. ) Copy the file path of the executable, then open the terminal and run  `sudo chmod +x path/that/you/copied`***
-
-***3. ) Run file via your file manager or just paste the path to the file into the terminal and hit enter :tada:***
-
-***4. ) Optionally create a .desktop file so that you can access EduAnswer from your launcher (I'm too lazy to make one)***
-
-<br>
-
-<br>
-
-### <ins>**For standalone Python file**</ins> 
-
-***1. ) Click on the green "Code" button on the homepage of this repo, and select "Download ZIP"***
-  
-***2. ) Find the downloaded file, and extract it (if you don't know how you probably shouldn't be on this option)***
-
-***3. ) Navigate to "EduAnswer-main" -> "EduAnswer-main" -> "EduAnswer.py" :tada:***
-
-<br>
-
-## 📖 Setup Guide 
-### To start using EduAnswer once you have installed it, follow these steps
-***1.) When you open the program, you will be prompted to enter your Educake username and password. Enter them correctly, and press 'confirm'. This info is needed to access Educake quizzes***   **⚠️Your info does not leave your device!**
-
-***2.) Next, you will be prompted to enter your 'Google Gemini API key'. You can get this by going to https://aistudio.google.com/api-keys, logging in, then clicking 'Create API key' in the top left corner. Copy the API key and paste it into EduAnswer's prompt, then click confirm.***
-
-***3.) Now the setup is done, and you will not be prompted when you open the app again. To generate answers to a quiz, simply copy the url of an Educake quiz, for example:***  
-``https://my.educake.co.uk/my-educake/quiz/196512757``  
-
-***If your educake quiz has a ``/true`` at the end, like this:***  
-``https://my.educake.co.uk/my-educake/quiz/196512757/true``  
-***remove it, giving you something like:***  
-``https://my.educake.co.uk/my-educake/quiz/196512757``  
-***then just paste it into the field in EduAnswer, and press confirm. It will take some time to generate answers***
-
-<br>
-
-## ⚠️ Disclaimers
-### <ins> ***I should not be held responsible for the actions of anyone that uses this program.*** </ins>
-#### This program was written as my attempt to understand, and show to others, how:
-- HTTP/HTTPS requests and responses are formatted
-- Security measures are implemented in HTTPS, with XSRF tokens (Cross Site Reference Forgery tokens) and JWTs (JSON Web Tokens)
-- Sites interact with a client
-- To send requests and get responses
-- GET and POST request methods work
-- Clients get a session-token (JWT) from the website
-- JSON files are formatted, sent and recieved
-- AI APIs calls work/are formatted
-- HOw to parse API responses
-#### It is not my intention for this program to be used as a way to "cheat" on Educake quizzes, but rather as an easy way to understand how websites, especially logins and submittals, truly work. What YOU do with this code is YOUR choice, not mine.
-<br>
-
-### <ins>***There is no 'hacking' or illegality in this program***</ins> 
-
-#### This program does not edit Educake's servers, complete quizzes for you or perform any actions that could be deemed as 'hacking' in any way. All the questions stored on Educake are openly available to be accessed via their API, and this program merely bypasses the GUI to get the questions, and hand them over to **Google Gemini** to generate answers.
-<br>
-
-### <ins>***This programs's answers are not always correct***</ins> 
-
-#### Since EduAnswer generates answers to your quizzes using **Google Gemini**, the answers produced will not always be correct, and you may occasionally encounter that the program fails for no reason. In my testing, EduAnswer gets minimal text-based questions wrong, but has an 80% sucess rate with image based questions, typically resulting in quizzes that are 95% correct. Let's just call this a feature, cause realistically it helps to dodge suspicion or detection by Educake or your teachers ;)
-<br>
-
-### ***Link to profile: https://github.com/kJustCoding***
-### ***Link to my main repo: https://github.com/kJustCoding](https://github.com/kJustCoding/personal-coding-projects/tree/main***
-
-
-
-#### <!-- ***educake answer bot, educake hacks, educake hacker, educake answer fetcher, educake bot, educake hacker, educake answers, educake guesser, educake solver, educake quiz solver, quiz hacks, educake answer app, desktop application, GUI, educake***-->
-
-
-
-
-
-
-
-
-
-
-
-
+GPL-3.0, inherited from the upstream project. See [LICENSE](LICENSE).

@@ -1,1 +1,6 @@
-educakeCredentials.txt
+settings.json
+__pycache__/
+.codegraph/
+build/
+dist/
+*.spec
