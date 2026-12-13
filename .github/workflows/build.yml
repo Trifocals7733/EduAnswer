@@ -60,6 +60,12 @@ jobs:
     permissions:
       contents: write
     steps:
+      # gh reads annotated release notes from the local tag object.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       - uses: actions/download-artifact@v8
         with:
           name: EduAnswer-windows
