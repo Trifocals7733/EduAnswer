@@ -148,9 +148,11 @@ class WindowTests(unittest.TestCase):
         self.assertFalse(w.listing.winfo_ismapped())
         w.show_results([(1, 'a'), (3, 'b')])
         w.update()
-        w.listing.focus_force()
+        w.focus_force()
         w.update()
-        w.listing.event_generate('<Down>')
+        w.rows[1][2]._label.event_generate('<Button-1>', x=5, y=5)
+        w.update()
+        w.focus_get().event_generate('<Down>')
         self.assertEqual(w.selected, 3)
         w.new_button.invoke()
         w.update()
@@ -160,16 +162,30 @@ class WindowTests(unittest.TestCase):
 
     def test_resize(self):
         w = self.win
-        w.show_results([(i, 'Long answer ' * 10) for i in range(1, 21)])
+        w.geometry('780x720')
+        w.show_results([(i, 'Long answer ' * 10) for i in range(1, 41)])
+        w.update()
+        w.number.set('19')
+        w.update()
         for size in ('400x600', '430x720'):
             w.geometry(size)
-            w.update()
-            w.number.set('19')
             w.update()
             row = w.rows[19][0]
             self.assertGreater(row.winfo_height(), 50)
             self.assertGreaterEqual(row.winfo_rooty(), w.listing.master.winfo_rooty())
             self.assertLess(row.winfo_rooty() + row.winfo_height(), w.copy_button.winfo_rooty())
+
+    def test_cancel_restores_warning(self):
+        w = self.win
+        w.finish_quiz([(1, 'a')], 'Check image')
+        w.new_button.invoke()
+        w.url_entry.delete(0, 'end')
+        w.url_entry.insert(0, 'invalid')
+        w.start_quiz()
+        self.assertNotEqual(w.status.cget('text'), 'Check image')
+        w.new_button.invoke()
+        self.assertEqual(w.status.cget('text'), 'Check image')
+        w.url_entry.delete(0, 'end')
 
     @patch('EduAnswer.answer_quiz')
     def test_retry(self, answer):
@@ -184,6 +200,7 @@ class WindowTests(unittest.TestCase):
         w.new_button.invoke()
         self.assertEqual(w.selected, 1)
         w.new_button.invoke()
+        w.url_entry.delete(0, 'end')
         w.url_entry.insert(0, 'https://example.test/quiz/123')
         w.start_quiz()
         w.start_quiz()

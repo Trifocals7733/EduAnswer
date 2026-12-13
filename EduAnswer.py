@@ -396,6 +396,7 @@ class QuizWindow(tk.CTk):
         self.listing.grid(row=4, sticky="nsew", padx=(12, 4))
         tkinter.Frame.configure(self.listing, takefocus=1)
         self.listing.bind("<Configure>", self.wrap_rows, add="+")
+        self.listing.master.bind("<Configure>", lambda _: self.after_idle(self.reveal_selected), add="+")
         for widget in (self.jump_entry, self.listing):
             widget.bind("<Up>", lambda _: self.move(-1))
             widget.bind("<Down>", lambda _: self.move(1))
@@ -431,9 +432,11 @@ class QuizWindow(tk.CTk):
 
     def toggle_form(self):
         if self.form.winfo_manager():
+            self.status.configure(text=self.previous_status)
             self.form.grid_remove()
             self.new_button.configure(text="New quiz")
         else:
+            self.previous_status = self.status.cget("text")
             self.form.grid()
             self.new_button.configure(text="Cancel")
             self.url_entry.focus_set()
@@ -444,6 +447,7 @@ class QuizWindow(tk.CTk):
         for _, _, label in self.rows.values():
             if label.cget("wraplength") != width:
                 label.configure(wraplength=width)
+        self.after_idle(self.reveal_selected)
 
     def show_results(self, rows: list[tuple[int, str]]):
         for frame, _, _ in self.rows.values():
@@ -489,6 +493,7 @@ class QuizWindow(tk.CTk):
     def select_row(self, n):
         self.listing.focus_set()
         self.jump(n, center=False)
+        return "break"
 
     def read_number(self, *_):
         if self.syncing_number:
