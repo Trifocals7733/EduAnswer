@@ -125,7 +125,7 @@ def describe_error(exc: Exception) -> str:
 PROMPT = """You are a GCSE and A-Level tutor answering exam questions.
 
 Return ONLY a JSON array, with no prose and no markdown:
-[{"id": "<the id you were given>", "answer": "<shortest correct answer>"}]
+[{{"id": "<the id you were given>", "answer": "<shortest correct answer>"}}]
 
 Rules:
 - Use the id you were given, unchanged, and answer every question exactly once.

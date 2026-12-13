@@ -11,6 +11,14 @@ import EduAnswer as app
 SAMPLE = dict(app.DEFAULT_SETTINGS, educake_username='sample', educake_password='sample', model='demo')
 
 
+class QuizPromptTests(unittest.TestCase):
+    def test_quiz_prompt_keeps_json_example(self):
+        payload = '[{"id": "sample"}]'
+        prompt = app.PROMPT.format(questions=payload)
+        self.assertIn('[{"id": "<the id you were given>", "answer":', prompt)
+        self.assertIn(payload, prompt)
+
+
 class WindowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
