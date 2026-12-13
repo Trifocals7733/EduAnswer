@@ -24,8 +24,8 @@ Educake password and session cookies never leave your machine.
 
 ## Install
 
-**Prebuilt:** download `EduAnswer.exe` from the latest build artifact and run it.
-Windows 10 or 11, nothing else needed.
+**Prebuilt:** download `EduAnswer.exe` from the [latest release](../../releases/latest)
+and run it. Windows 10 or 11, nothing else needed.
 
 **From source:**
 
